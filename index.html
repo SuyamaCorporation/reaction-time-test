@@ -1,0 +1,467 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>反応速度テスト 5 モード</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<style>
+  .stage {
+    min-height: 320px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 0.5rem;
+    user-select: none;
+    cursor: pointer;
+    font-size: 1.5rem;
+    font-weight: 700;
+    text-align: center;
+    transition: background-color 0.05s;
+  }
+  .stage.waiting { background: #fde68a; color: #78350f; }
+  .stage.ready { background: #86efac; color: #14532d; }
+  .stage.fail { background: #fecaca; color: #7f1d1d; }
+  .stage.idle { background: #e2e8f0; color: #475569; }
+  .stage.signal-red { background: #ef4444; color: #fff; }
+  .stage.signal-blue { background: #3b82f6; color: #fff; }
+  .stage.signal-green { background: #10b981; color: #fff; }
+</style>
+</head>
+<body class="bg-slate-50 min-h-screen text-slate-800">
+<div class="max-w-2xl mx-auto p-4 sm:p-6">
+  <header class="mb-4">
+    <h1 class="text-2xl sm:text-3xl font-bold text-slate-900">反応速度テスト 5 モード</h1>
+    <p class="text-sm text-slate-600 mt-1">5 種類のモードで反応速度を計測。30 回平均・履歴・ヒストグラム表示。</p>
+    <p class="text-xs text-rose-600 mt-1">神経科学的助言ではない・体調/環境で変動・娯楽用途</p>
+  </header>
+
+  <nav class="bg-white rounded-lg shadow p-2 mb-4 flex gap-1 flex-wrap" role="tablist">
+    <button class="tab-btn flex-1 px-3 py-2 rounded text-sm font-medium bg-indigo-600 text-white" data-tab="test" role="tab" aria-selected="true">テスト</button>
+    <button class="tab-btn flex-1 px-3 py-2 rounded text-sm font-medium text-slate-600 hover:bg-slate-100" data-tab="history" role="tab" aria-selected="false">履歴</button>
+    <button class="tab-btn flex-1 px-3 py-2 rounded text-sm font-medium text-slate-600 hover:bg-slate-100" data-tab="stats" role="tab" aria-selected="false">統計</button>
+    <button class="tab-btn flex-1 px-3 py-2 rounded text-sm font-medium text-slate-600 hover:bg-slate-100" data-tab="guide" role="tab" aria-selected="false">目安</button>
+  </nav>
+
+  <!-- Test -->
+  <section id="tab-test" class="tab-content bg-white rounded-lg shadow p-4">
+    <div class="mb-3 flex items-center gap-2 flex-wrap">
+      <label class="text-sm font-medium" for="mode">モード:</label>
+      <select id="mode" class="border border-slate-300 rounded px-2 py-1 text-sm" aria-label="モード選択">
+        <option value="1">1. クリック反応 (緑画面 → クリック)</option>
+        <option value="2">2. 色反応 (赤のみクリック)</option>
+        <option value="3">3. 音反応 (ビープ音 → クリック)</option>
+        <option value="4">4. 単純反応 (信号 → スペースキー)</option>
+        <option value="5">5. 選択反応 (数字 1-4 → 対応キー)</option>
+      </select>
+      <button id="startBtn" class="bg-indigo-600 hover:bg-indigo-700 text-white px-3 py-1.5 rounded text-sm font-medium">スタート</button>
+      <button id="stopBtn" class="bg-rose-500 hover:bg-rose-600 text-white px-3 py-1.5 rounded text-sm font-medium hidden">中止</button>
+    </div>
+    <div class="mb-3 text-sm">進捗: <span id="trialCount" class="font-mono">0</span> / 30 回 | 直近: <span id="lastMs" class="font-mono">-</span> ms</div>
+    <div id="stage" class="stage idle" role="button" tabindex="0" aria-label="反応エリア">スタートを押してください</div>
+    <div id="sessionResult" class="hidden mt-4 p-3 bg-slate-50 rounded">
+      <div class="text-sm">30 回完了</div>
+      <div class="text-sm">平均: <b><span id="avgMs"></span></b> ms</div>
+      <div class="text-sm">ベスト: <span id="bestMs"></span> ms / ワースト: <span id="worstMs"></span> ms</div>
+      <button id="saveSessionBtn" class="mt-2 bg-emerald-600 hover:bg-emerald-700 text-white px-3 py-1.5 rounded text-sm font-medium">記録保存</button>
+    </div>
+  </section>
+
+  <!-- History -->
+  <section id="tab-history" class="tab-content hidden bg-white rounded-lg shadow p-4">
+    <div class="flex items-center justify-between mb-3">
+      <h2 class="text-lg font-bold">履歴 (30 日)</h2>
+      <div class="flex gap-2">
+        <button id="exportCsvBtn" class="bg-emerald-600 hover:bg-emerald-700 text-white px-3 py-1.5 rounded text-sm">CSV 出力</button>
+        <button id="clearHistoryBtn" class="bg-rose-500 hover:bg-rose-600 text-white px-3 py-1.5 rounded text-sm">クリア</button>
+      </div>
+    </div>
+    <div id="historyList" class="text-sm max-h-96 overflow-y-auto" role="region" aria-label="履歴"></div>
+  </section>
+
+  <!-- Stats -->
+  <section id="tab-stats" class="tab-content hidden bg-white rounded-lg shadow p-4">
+    <h2 class="text-lg font-bold mb-3">統計 + ヒートマップ</h2>
+    <div id="statsArea" class="text-sm" role="region" aria-label="統計"></div>
+  </section>
+
+  <!-- Guide -->
+  <section id="tab-guide" class="tab-content hidden bg-white rounded-lg shadow p-4">
+    <h2 class="text-lg font-bold mb-3">世代別目安 (公知一般値)</h2>
+    <table class="w-full text-sm text-left">
+      <thead><tr class="border-b border-slate-300"><th class="py-1">年代</th><th>クリック反応目安 (ms)</th></tr></thead>
+      <tbody>
+        <tr class="border-b border-slate-100"><td class="py-1">10 代</td><td>180-220</td></tr>
+        <tr class="border-b border-slate-100"><td class="py-1">20 代</td><td>200-240</td></tr>
+        <tr class="border-b border-slate-100"><td class="py-1">30 代</td><td>230-270</td></tr>
+        <tr class="border-b border-slate-100"><td class="py-1">40 代</td><td>260-300</td></tr>
+        <tr class="border-b border-slate-100"><td class="py-1">50 代</td><td>290-330</td></tr>
+        <tr class="border-b border-slate-100"><td class="py-1">60 代</td><td>320-380</td></tr>
+      </tbody>
+    </table>
+    <p class="mt-3 text-xs text-rose-600">※ 個人差大。体調・睡眠・環境（デバイス遅延含む）で大きく変動します。本目安は娯楽用途のみで医学的指標ではありません。</p>
+  </section>
+
+  <footer class="mt-6 text-center text-xs text-slate-500">
+    ローカル処理のみ・外部送信なし
+  </footer>
+</div>
+
+<script>
+'use strict';
+const PREFIX = 'app641_';
+const KEY_HISTORY = PREFIX + 'history';
+const TRIALS_PER_SESSION = 30;
+
+let currentMode = 1;
+let trials = []; // ms list for current session
+let trialState = 'idle'; // idle, waiting, ready, fail, between
+let signalStart = 0;
+let waitTimeout = null;
+let stopRequested = false;
+let mode5Target = null; // 1-4 digit
+let mode2Target = null; // 'red' or other
+let audioCtx = null;
+let mode5KeyListener = null;
+let mode4KeyListener = null;
+
+function $(id) { return document.getElementById(id); }
+
+function setStage(cls, text) {
+  const s = $('stage');
+  s.className = 'stage ' + cls;
+  s.textContent = text;
+}
+
+function startSession() {
+  currentMode = parseInt($('mode').value, 10);
+  trials = [];
+  stopRequested = false;
+  $('sessionResult').classList.add('hidden');
+  $('trialCount').textContent = '0';
+  $('lastMs').textContent = '-';
+  $('startBtn').classList.add('hidden');
+  $('stopBtn').classList.remove('hidden');
+  $('mode').disabled = true;
+  nextTrial();
+}
+
+function stopSession() {
+  stopRequested = true;
+  if (waitTimeout) { clearTimeout(waitTimeout); waitTimeout = null; }
+  cleanupListeners();
+  finishSession(true);
+}
+
+function cleanupListeners() {
+  if (mode5KeyListener) { window.removeEventListener('keydown', mode5KeyListener); mode5KeyListener = null; }
+  if (mode4KeyListener) { window.removeEventListener('keydown', mode4KeyListener); mode4KeyListener = null; }
+}
+
+function nextTrial() {
+  if (stopRequested) return;
+  if (trials.length >= TRIALS_PER_SESSION) { finishSession(false); return; }
+  cleanupListeners();
+  const wait = 800 + Math.random() * 2200;
+  if (currentMode === 1) {
+    setStage('waiting', '緑になったらクリック');
+    waitTimeout = setTimeout(() => {
+      setStage('ready', 'クリック！');
+      signalStart = performance.now();
+    }, wait);
+  } else if (currentMode === 2) {
+    setStage('waiting', '赤のときだけクリック');
+    waitTimeout = setTimeout(() => {
+      const colors = ['red', 'blue', 'green'];
+      mode2Target = colors[Math.floor(Math.random() * 3)];
+      setStage('signal-' + mode2Target, mode2Target === 'red' ? '赤！クリック' : (mode2Target === 'blue' ? '青' : '緑'));
+      signalStart = performance.now();
+    }, wait);
+  } else if (currentMode === 3) {
+    setStage('waiting', '音が鳴ったらクリック');
+    waitTimeout = setTimeout(() => {
+      playBeep();
+      setStage('ready', '♪ ビープ！');
+      signalStart = performance.now();
+    }, wait);
+  } else if (currentMode === 4) {
+    setStage('waiting', '信号でスペースキー');
+    mode4KeyListener = (e) => {
+      if (e.code !== 'Space') return;
+      e.preventDefault();
+      if (trialState === 'waiting') {
+        // too early
+        if (waitTimeout) { clearTimeout(waitTimeout); waitTimeout = null; }
+        setStage('fail', '早すぎ！クリックで再開');
+        trialState = 'fail';
+        $('stage').onclick = () => { $('stage').onclick = null; nextTrial(); };
+      } else if (trialState === 'ready') {
+        const elapsed = performance.now() - signalStart;
+        recordTrial(elapsed);
+      }
+    };
+    window.addEventListener('keydown', mode4KeyListener);
+    trialState = 'waiting';
+    waitTimeout = setTimeout(() => {
+      setStage('ready', '今！スペース');
+      trialState = 'ready';
+      signalStart = performance.now();
+    }, wait);
+    return;
+  } else if (currentMode === 5) {
+    setStage('waiting', '数字 1-4 が出たら対応キー');
+    mode5KeyListener = (e) => {
+      if (!/^[1-4]$/.test(e.key)) return;
+      e.preventDefault();
+      if (trialState === 'waiting') {
+        if (waitTimeout) { clearTimeout(waitTimeout); waitTimeout = null; }
+        setStage('fail', '早すぎ！クリックで再開');
+        trialState = 'fail';
+        $('stage').onclick = () => { $('stage').onclick = null; nextTrial(); };
+      } else if (trialState === 'ready') {
+        const elapsed = performance.now() - signalStart;
+        if (parseInt(e.key, 10) === mode5Target) {
+          recordTrial(elapsed);
+        } else {
+          setStage('fail', `誤りキー。正解は ${mode5Target}。クリックで次へ`);
+          trialState = 'fail';
+          $('stage').onclick = () => { $('stage').onclick = null; nextTrial(); };
+        }
+      }
+    };
+    window.addEventListener('keydown', mode5KeyListener);
+    trialState = 'waiting';
+    waitTimeout = setTimeout(() => {
+      mode5Target = 1 + Math.floor(Math.random() * 4);
+      setStage('ready', String(mode5Target));
+      trialState = 'ready';
+      signalStart = performance.now();
+    }, wait);
+    return;
+  }
+  trialState = 'waiting-ready-state';
+}
+
+function recordTrial(elapsedMs) {
+  cleanupListeners();
+  const ms = Math.round(elapsedMs);
+  trials.push(ms);
+  $('lastMs').textContent = ms;
+  $('trialCount').textContent = trials.length;
+  trialState = 'between';
+  setStage('idle', `${ms} ms ・ クリックで次へ (${trials.length}/${TRIALS_PER_SESSION})`);
+  $('stage').onclick = () => { $('stage').onclick = null; nextTrial(); };
+}
+
+function onStageClick() {
+  const s = $('stage');
+  if (currentMode === 1) {
+    if (s.classList.contains('waiting')) {
+      // too early
+      if (waitTimeout) { clearTimeout(waitTimeout); waitTimeout = null; }
+      setStage('fail', '早すぎ！クリックで再開');
+      $('stage').onclick = () => { $('stage').onclick = null; nextTrial(); };
+    } else if (s.classList.contains('ready')) {
+      const elapsed = performance.now() - signalStart;
+      recordTrial(elapsed);
+    }
+  } else if (currentMode === 2) {
+    if (s.classList.contains('waiting')) {
+      if (waitTimeout) { clearTimeout(waitTimeout); waitTimeout = null; }
+      setStage('fail', '早すぎ！クリックで再開');
+      $('stage').onclick = () => { $('stage').onclick = null; nextTrial(); };
+    } else if (s.classList.contains('signal-red') || s.classList.contains('signal-blue') || s.classList.contains('signal-green')) {
+      const elapsed = performance.now() - signalStart;
+      if (mode2Target === 'red') {
+        recordTrial(elapsed);
+      } else {
+        setStage('fail', '赤以外！ クリックで次へ');
+        $('stage').onclick = () => { $('stage').onclick = null; nextTrial(); };
+      }
+    }
+  } else if (currentMode === 3) {
+    if (s.classList.contains('waiting')) {
+      if (waitTimeout) { clearTimeout(waitTimeout); waitTimeout = null; }
+      setStage('fail', '早すぎ！クリックで再開');
+      $('stage').onclick = () => { $('stage').onclick = null; nextTrial(); };
+    } else if (s.classList.contains('ready')) {
+      const elapsed = performance.now() - signalStart;
+      recordTrial(elapsed);
+    }
+  }
+}
+
+function playBeep() {
+  try {
+    if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    const osc = audioCtx.createOscillator();
+    const gain = audioCtx.createGain();
+    osc.connect(gain); gain.connect(audioCtx.destination);
+    osc.frequency.value = 880;
+    osc.type = 'sine';
+    gain.gain.setValueAtTime(0.15, audioCtx.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.0001, audioCtx.currentTime + 0.15);
+    osc.start();
+    osc.stop(audioCtx.currentTime + 0.18);
+  } catch (e) { /* audio fail = visual only */ }
+}
+
+function finishSession(aborted) {
+  $('startBtn').classList.remove('hidden');
+  $('stopBtn').classList.add('hidden');
+  $('mode').disabled = false;
+  cleanupListeners();
+  setStage('idle', aborted ? '中止しました' : '30 回完了！');
+  if (trials.length === 0) return;
+  const avg = Math.round(trials.reduce((a, b) => a + b, 0) / trials.length);
+  const best = Math.min(...trials);
+  const worst = Math.max(...trials);
+  $('avgMs').textContent = avg;
+  $('bestMs').textContent = best;
+  $('worstMs').textContent = worst;
+  $('sessionResult').classList.remove('hidden');
+}
+
+$('stage').addEventListener('click', onStageClick);
+$('stage').addEventListener('keydown', (e) => {
+  if (e.key === 'Enter' || e.key === ' ') {
+    onStageClick();
+    e.preventDefault();
+  }
+});
+
+$('startBtn').addEventListener('click', startSession);
+$('stopBtn').addEventListener('click', stopSession);
+
+$('saveSessionBtn').addEventListener('click', () => {
+  if (trials.length === 0) return;
+  const records = JSON.parse(localStorage.getItem(KEY_HISTORY) || '[]');
+  records.unshift({
+    date: new Date().toISOString(),
+    mode: currentMode,
+    trials: trials.slice(),
+    avg: Math.round(trials.reduce((a, b) => a + b, 0) / trials.length),
+    best: Math.min(...trials),
+    worst: Math.max(...trials)
+  });
+  const cutoff = Date.now() - 30 * 86400 * 1000;
+  const filtered = records.filter(r => new Date(r.date).getTime() >= cutoff);
+  localStorage.setItem(KEY_HISTORY, JSON.stringify(filtered));
+  alert('保存しました');
+  renderHistory();
+  renderStats();
+});
+
+function modeLabel(m) {
+  return ({1: 'クリック反応', 2: '色反応', 3: '音反応', 4: '単純反応 (Space)', 5: '選択反応 (1-4)'})[m] || `M${m}`;
+}
+
+function renderHistory() {
+  const records = JSON.parse(localStorage.getItem(KEY_HISTORY) || '[]');
+  const el = $('historyList');
+  if (records.length === 0) { el.innerHTML = '<p class="text-slate-400">履歴はありません。</p>'; return; }
+  el.innerHTML = '<table class="w-full text-left"><thead><tr class="border-b border-slate-200"><th class="py-1">日時</th><th>モード</th><th>平均</th><th>ベスト</th><th>ワースト</th></tr></thead><tbody>' +
+    records.map(r => {
+      const d = new Date(r.date);
+      const ds = `${d.getMonth()+1}/${d.getDate()} ${d.getHours()}:${d.getMinutes().toString().padStart(2,'0')}`;
+      return `<tr class="border-b border-slate-100"><td class="py-1">${ds}</td><td>${modeLabel(r.mode)}</td><td>${r.avg} ms</td><td>${r.best}</td><td>${r.worst}</td></tr>`;
+    }).join('') + '</tbody></table>';
+}
+
+function renderStats() {
+  const records = JSON.parse(localStorage.getItem(KEY_HISTORY) || '[]');
+  const el = $('statsArea');
+  if (records.length === 0) { el.innerHTML = '<p class="text-slate-400">記録がありません。</p>'; return; }
+  const allTrials = records.flatMap(r => r.trials || []);
+  if (allTrials.length === 0) { el.innerHTML = '<p class="text-slate-400">試行データがありません。</p>'; return; }
+  const overallAvg = Math.round(allTrials.reduce((a, b) => a + b, 0) / allTrials.length);
+  const overallBest = Math.min(...allTrials);
+  const overallWorst = Math.max(...allTrials);
+  // histogram bins
+  const binSize = 50;
+  const minBin = Math.floor(overallBest / binSize) * binSize;
+  const maxBin = Math.ceil(overallWorst / binSize) * binSize;
+  const bins = {};
+  for (let b = minBin; b < maxBin; b += binSize) bins[b] = 0;
+  allTrials.forEach(t => {
+    const b = Math.floor(t / binSize) * binSize;
+    bins[b] = (bins[b] || 0) + 1;
+  });
+  const maxCount = Math.max(...Object.values(bins));
+  let html = `<p class="mb-2">総試行数: <b>${allTrials.length}</b> 回 / セッション: <b>${records.length}</b> 件</p>`;
+  html += `<p class="mb-3">全体平均: <b>${overallAvg}</b> ms / ベスト: ${overallBest} / ワースト: ${overallWorst}</p>`;
+  html += '<h3 class="font-semibold mb-2">ヒストグラム (50ms 刻み)</h3>';
+  html += '<div class="space-y-1">';
+  Object.entries(bins).sort((a, b) => +a[0] - +b[0]).forEach(([b, c]) => {
+    const pct = maxCount ? (c / maxCount * 100) : 0;
+    html += `<div class="flex items-center gap-2"><span class="font-mono text-xs w-20 text-right">${b}-${+b+binSize}</span><div class="flex-1 bg-slate-100 rounded h-5"><div class="bg-indigo-500 h-5 rounded" style="width:${pct}%"></div></div><span class="text-xs w-8 text-right">${c}</span></div>`;
+  });
+  html += '</div>';
+  // mode-wise avg
+  html += '<h3 class="font-semibold mt-4 mb-2">モード別平均</h3>';
+  const byMode = {};
+  records.forEach(r => {
+    if (!byMode[r.mode]) byMode[r.mode] = [];
+    byMode[r.mode].push(...(r.trials || []));
+  });
+  html += '<table class="w-full text-left"><thead><tr class="border-b border-slate-200"><th class="py-1">モード</th><th>試行数</th><th>平均</th><th>ベスト</th></tr></thead><tbody>';
+  Object.entries(byMode).forEach(([m, arr]) => {
+    if (arr.length === 0) return;
+    const a = Math.round(arr.reduce((s, v) => s + v, 0) / arr.length);
+    html += `<tr class="border-b border-slate-100"><td class="py-1">${modeLabel(+m)}</td><td>${arr.length}</td><td>${a} ms</td><td>${Math.min(...arr)} ms</td></tr>`;
+  });
+  html += '</tbody></table>';
+  el.innerHTML = html;
+}
+
+function exportCsv() {
+  const records = JSON.parse(localStorage.getItem(KEY_HISTORY) || '[]');
+  if (records.length === 0) { alert('履歴がありません'); return; }
+  const header = '日時,モード,平均ms,ベストms,ワーストms,試行 (カンマ区切り)';
+  const rows = records.map(r => {
+    const d = new Date(r.date).toISOString();
+    const tr = (r.trials || []).join(' ');
+    return `"${d}","${modeLabel(r.mode)}",${r.avg},${r.best},${r.worst},"${tr}"`;
+  });
+  const csv = '﻿' + [header, ...rows].join('\n');
+  const blob = new Blob([csv], {type: 'text/csv;charset=utf-8'});
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `reaction_time_${new Date().toISOString().slice(0,10)}.csv`;
+  a.click();
+  URL.revokeObjectURL(a.href);
+}
+
+$('exportCsvBtn').addEventListener('click', exportCsv);
+$('clearHistoryBtn').addEventListener('click', () => {
+  if (confirm('履歴を全削除しますか？')) {
+    localStorage.removeItem(KEY_HISTORY);
+    renderHistory();
+    renderStats();
+  }
+});
+
+// Tabs
+document.querySelectorAll('.tab-btn').forEach(btn => {
+  btn.addEventListener('click', () => {
+    const tab = btn.dataset.tab;
+    document.querySelectorAll('.tab-btn').forEach(b => {
+      const active = b.dataset.tab === tab;
+      b.classList.toggle('bg-indigo-600', active);
+      b.classList.toggle('text-white', active);
+      b.classList.toggle('text-slate-600', !active);
+      b.classList.toggle('hover:bg-slate-100', !active);
+      b.setAttribute('aria-selected', active ? 'true' : 'false');
+    });
+    document.querySelectorAll('.tab-content').forEach(c => c.classList.add('hidden'));
+    $('tab-' + tab).classList.remove('hidden');
+    if (tab === 'history') renderHistory();
+    else if (tab === 'stats') renderStats();
+  });
+});
+
+renderHistory();
+renderStats();
+</script>
+</body>
+</html>
